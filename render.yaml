@@ -1,0 +1,19 @@
+# Render Blueprint: backend API (Spring Boot via Docker) on the free plan.
+# Secrets (DB_*) are entered in the Render dashboard, never committed.
+services:
+  - type: web
+    name: bartzeit-api
+    runtime: docker
+    plan: free
+    dockerfilePath: ./Dockerfile
+    healthCheckPath: /actuator/health
+    envVars:
+      - key: DB_URL
+        sync: false
+      - key: DB_USERNAME
+        sync: false
+      - key: DB_PASSWORD
+        sync: false
+      # Apply pending Flyway migrations on startup in production.
+      - key: SPRING_FLYWAY_ENABLED
+        value: "true"
