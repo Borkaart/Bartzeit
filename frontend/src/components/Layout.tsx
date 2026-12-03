@@ -1,8 +1,12 @@
 import { Link, NavLink, Outlet } from "react-router-dom";
+import { staffHome, useSession } from "../auth/session";
 
+/** Public / customer-facing shell. */
 export function Layout() {
+  const { customer, staff } = useSession();
   return (
     <>
+      <a className="skip-link" href="#main-content">Pular para o conteúdo</a>
       <header className="site-header">
         <div className="site-header__inner">
           <Link className="brand" to="/" aria-label="Bartzeit, início">
@@ -11,9 +15,16 @@ export function Layout() {
           </Link>
           <nav aria-label="Navegação principal" className="main-nav">
             <NavLink to="/" end>Explorar</NavLink>
-            <NavLink to="/cliente">Cliente</NavLink>
-            <NavLink to="/barbeiro">Barbeiro</NavLink>
-            <NavLink to="/administracao">Administração</NavLink>
+            {customer ? (
+              <NavLink to="/cliente">Meus agendamentos</NavLink>
+            ) : (
+              !staff && <NavLink to="/entrar">Entrar</NavLink>
+            )}
+            {staff ? (
+              <NavLink className="main-nav__cta" to={staffHome(staff.role)}>Painel {staff.tenantName}</NavLink>
+            ) : (
+              <NavLink className="main-nav__cta" to="/profissional/entrar">Para barbearias</NavLink>
+            )}
           </nav>
         </div>
       </header>
@@ -22,8 +33,10 @@ export function Layout() {
       </main>
       <footer className="site-footer">
         <div className="page-shell site-footer__inner">
-          <span>Bartzeit</span>
-          <span>Catálogo conectado à API · horários sujeitos à confirmação</span>
+          <span>Bartzeit · agendamento para barbearias</span>
+          <span>
+            <Link to="/profissional/cadastro">Cadastre sua barbearia</Link>
+          </span>
         </div>
       </footer>
     </>

@@ -38,8 +38,18 @@ public class CustomerController {
 
     @GetMapping("/v1/barbershops/{tenantSlug}/customers")
     public List<CustomerService.CustomerResponse> listCustomers(
-            @PathVariable String tenantSlug, @AuthenticationPrincipal TenantUserPrincipal principal) {
-        return customerService.listCustomers(tenantAccessService.requireTenant(tenantSlug, principal));
+            @PathVariable String tenantSlug, @AuthenticationPrincipal TenantUserPrincipal principal,
+            @RequestParam(required = false) String q) {
+        return customerService.listCustomers(tenantAccessService.requireTenant(tenantSlug, principal), q);
+    }
+
+    @PutMapping("/v1/barbershops/{tenantSlug}/customers/{customerId}")
+    public CustomerService.CustomerResponse updateCustomer(
+            @PathVariable String tenantSlug, @PathVariable UUID customerId,
+            @AuthenticationPrincipal TenantUserPrincipal principal,
+            @Valid @RequestBody CreateCustomerRequest request) {
+        return customerService.updateCustomer(
+                tenantAccessService.requireTenant(tenantSlug, principal), customerId, request.toServiceRequest());
     }
 
     @GetMapping("/v1/barbershops/{tenantSlug}/customers/{customerId}")

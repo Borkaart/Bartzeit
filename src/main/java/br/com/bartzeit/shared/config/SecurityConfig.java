@@ -1,5 +1,7 @@
 package br.com.bartzeit.shared.config;
 
+import br.com.bartzeit.customerportal.domain.CustomerPrincipal;
+import br.com.bartzeit.identity.domain.UserRole;
 import org.springframework.context.annotation.Bean;
 import org.springframework.context.annotation.Configuration;
 import org.springframework.http.HttpMethod;
@@ -28,6 +30,9 @@ import java.util.List;
 @Configuration
 @EnableWebSecurity
 public class SecurityConfig {
+    private static final String OWNER = UserRole.OWNER.name();
+    private static final String STAFF = UserRole.STAFF.name();
+    private static final String BARBER = UserRole.BARBER.name();
 
     @Bean
     public SecurityFilterChain securityFilterChain(HttpSecurity http,
@@ -42,21 +47,45 @@ public class SecurityConfig {
             .sessionManagement(session -> session.sessionFixation(fixation -> fixation.changeSessionId()))
             .exceptionHandling(exceptions -> exceptions.authenticationEntryPoint(new HttpStatusEntryPoint(HttpStatus.UNAUTHORIZED)))
             .authorizeHttpRequests(auth -> auth
-                .requestMatchers(HttpMethod.GET, "/actuator/health", "/api/auth/csrf").permitAll()
-                .requestMatchers(HttpMethod.POST, "/api/auth/onboarding", "/api/auth/login").permitAll()
-                .requestMatchers(HttpMethod.GET, "/api/v1/barbershops/*/users").hasRole("OWNER")
-                .requestMatchers(HttpMethod.POST, "/api/v1/barbershops/*/users").hasRole("OWNER")
+                // Public bootstrap, marketplace catalog and sign-in/up endpoints.
+                .requestMatchers(HttpMethod.GET, "/actuator/health", "/api/auth/csrf", "/api/auth/session").permitAll()
+                .requestMatchers(HttpMethod.GET, "/api/public/**").permitAll()
+                .requestMatchers(HttpMethod.POST, "/api/auth/onboarding", "/api/auth/login",
+                        "/api/customer/auth/register", "/api/customer/auth/login").permitAll()
+
+                // Customer self-service area.
+                .requestMatchers("/api/customer/**").hasRole(CustomerPrincipal.ROLE)
+
+                // Barber area: any tenant account; the service requires a linked barber profile.
+                .requestMatchers("/api/v1/barbershops/*/me/**").hasAnyRole(OWNER, STAFF, BARBER)
+
+                // Owner-only management.
+                .requestMatchers("/api/v1/barbershops/*/users", "/api/v1/barbershops/*/users/**").hasRole(OWNER)
+                .requestMatchers(HttpMethod.GET, "/api/v1/barbershops/*/dashboard").hasRole(OWNER)
+                .requestMatchers(HttpMethod.PUT, "/api/v1/barbershops/*").hasRole(OWNER)
                 .requestMatchers(HttpMethod.POST,
                         "/api/v1/barbershops/*/services",
-                        "/api/v1/barbershops/*/barbers").hasRole("OWNER")
+                        "/api/v1/barbershops/*/barbers").hasRole(OWNER)
+                .requestMatchers(HttpMethod.PUT,
+                        "/api/v1/barbershops/*/services/*",
+                        "/api/v1/barbershops/*/barbers/*").hasRole(OWNER)
+                .requestMatchers(HttpMethod.PATCH, "/api/v1/barbershops/*/services/*/status").hasRole(OWNER)
+
+                // Front desk (owner + staff).
                 .requestMatchers(HttpMethod.POST,
                         "/api/v1/barbershops/*/customers",
-                        "/api/v1/barbershops/*/appointments").hasAnyRole("OWNER", "STAFF")
+                        "/api/v1/barbershops/*/appointments",
+                        "/api/v1/barbershops/*/barbers/*/blocks").hasAnyRole(OWNER, STAFF)
                 .requestMatchers(HttpMethod.PATCH,
                         "/api/v1/barbershops/*/barbers/*/status",
-                        "/api/v1/barbershops/*/appointments/*/status").hasAnyRole("OWNER", "STAFF")
-                .requestMatchers(HttpMethod.PUT, "/api/v1/barbershops/*/appointments/*").hasAnyRole("OWNER", "STAFF")
-                .requestMatchers(HttpMethod.GET, "/api/v1/barbershops/**").hasAnyRole("OWNER", "STAFF")
+                        "/api/v1/barbershops/*/appointments/*/status").hasAnyRole(OWNER, STAFF)
+                .requestMatchers(HttpMethod.PUT,
+                        "/api/v1/barbershops/*/appointments/*",
+                        "/api/v1/barbershops/*/customers/*").hasAnyRole(OWNER, STAFF)
+                .requestMatchers(HttpMethod.DELETE, "/api/v1/barbershops/*/barbers/*/blocks/*").hasAnyRole(OWNER, STAFF)
+                .requestMatchers(HttpMethod.GET, "/api/v1/barbershops").hasAnyRole(OWNER, STAFF, BARBER)
+                .requestMatchers(HttpMethod.GET, "/api/v1/barbershops/**").hasAnyRole(OWNER, STAFF)
+
                 .requestMatchers(HttpMethod.GET, "/api/auth/me").authenticated()
                 .requestMatchers(HttpMethod.POST, "/api/auth/logout").authenticated()
                 .anyRequest().denyAll()

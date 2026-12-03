@@ -41,7 +41,11 @@ class SaaSMvpIntegrationTest {
         mockMvc.perform(get("/actuator/health")).andExpect(status().isOk());
         mockMvc.perform(get("/api/auth/csrf")).andExpect(status().isOk());
         mockMvc.perform(get("/api/v1/barbershops")).andExpect(status().isUnauthorized());
-        mockMvc.perform(get("/api/public/barbershops")).andExpect(status().isUnauthorized());
+        // The marketplace catalog is public by design; it exposes shop-window data only.
+        mockMvc.perform(get("/api/public/barbershops"))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$[*].id").doesNotExist());
+        mockMvc.perform(get("/api/customer/appointments")).andExpect(status().isUnauthorized());
 
         CsrfSession csrf = newCsrfSession();
         MvcResult failedLogin = mockMvc.perform(post("/api/auth/login")
@@ -187,9 +191,9 @@ class SaaSMvpIntegrationTest {
                 .andExpect(jsonPath("$.status").value("CANCELLED"));
 
         Integer appointmentCount = jdbcTemplate.queryForObject(
-                "SELECT COUNT(*) FROM appointments WHERE tenant_id = ?", Integer.class, tenantA.tenantId());
+                "SELECT COUNT(*) FROM appointments WHERE tenant_id = ?", Integer.class, UUID.fromString(tenantA.tenantId()));
         Integer customerCount = jdbcTemplate.queryForObject(
-                "SELECT COUNT(*) FROM customers WHERE tenant_id = ?", Integer.class, tenantA.tenantId());
+                "SELECT COUNT(*) FROM customers WHERE tenant_id = ?", Integer.class, UUID.fromString(tenantA.tenantId()));
         assertEquals(1, appointmentCount);
         assertEquals(1, customerCount);
     }

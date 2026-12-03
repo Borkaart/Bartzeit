@@ -43,8 +43,31 @@ public class ServiceController {
 
     @GetMapping("/v1/barbershops/{tenantSlug}/services")
     public List<ServiceCatalogService.ServiceResponse> listServices(
-            @PathVariable String tenantSlug, @AuthenticationPrincipal TenantUserPrincipal principal) {
-        return serviceCatalogService.listServices(tenantAccessService.requireTenant(tenantSlug, principal));
+            @PathVariable String tenantSlug, @AuthenticationPrincipal TenantUserPrincipal principal,
+            @RequestParam(defaultValue = "false") boolean includeInactive) {
+        return serviceCatalogService.listServices(
+                tenantAccessService.requireTenant(tenantSlug, principal), includeInactive);
+    }
+
+    @PutMapping("/v1/barbershops/{tenantSlug}/services/{serviceId}")
+    public ServiceCatalogService.ServiceResponse updateService(
+            @PathVariable String tenantSlug, @PathVariable UUID serviceId,
+            @AuthenticationPrincipal TenantUserPrincipal principal,
+            @Valid @RequestBody CreateServiceRequest request) {
+        return serviceCatalogService.updateService(
+                tenantAccessService.requireTenant(tenantSlug, principal), serviceId, request.toServiceRequest());
+    }
+
+    @PatchMapping("/v1/barbershops/{tenantSlug}/services/{serviceId}/status")
+    public ServiceCatalogService.ServiceResponse updateStatus(
+            @PathVariable String tenantSlug, @PathVariable UUID serviceId,
+            @AuthenticationPrincipal TenantUserPrincipal principal,
+            @Valid @RequestBody UpdateStatusRequest request) {
+        return serviceCatalogService.updateStatus(
+                tenantAccessService.requireTenant(tenantSlug, principal), serviceId, request.active());
+    }
+
+    public record UpdateStatusRequest(@NotNull Boolean active) {
     }
 
     @GetMapping("/v1/barbershops/{tenantSlug}/services/{serviceId}")

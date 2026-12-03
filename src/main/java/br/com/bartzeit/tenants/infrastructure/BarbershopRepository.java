@@ -7,6 +7,7 @@ import java.util.UUID;
 
 public interface BarbershopRepository {
     Barbershop save(Barbershop barbershop);
+    void updateSettings(Barbershop barbershop);
     Optional<Barbershop> findById(UUID id);
     Optional<Barbershop> findBySlug(String slug);
 }

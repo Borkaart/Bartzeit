@@ -21,8 +21,8 @@ public class BarberService {
         Barber barber = new Barber(
                 UUID.randomUUID(),
                 tenant.barbershopId(),
-                request.name(),
-                request.specialty(),
+                request.name().trim(),
+                request.specialty() == null || request.specialty().isBlank() ? null : request.specialty().trim(),
                 true
         );
 
@@ -30,10 +30,22 @@ public class BarberService {
     }
 
     public List<BarberResponse> listBarbers(TenantContext tenant) {
+        return listBarbers(tenant, false);
+    }
+
+    public List<BarberResponse> listBarbers(TenantContext tenant, boolean includeInactive) {
         return barberRepository.findAllByBarbershopId(tenant.barbershopId()).stream()
-                .filter(Barber::isActive)
+                .filter(barber -> includeInactive || barber.isActive())
                 .map(this::toResponse)
                 .toList();
+    }
+
+    public BarberResponse updateBarber(TenantContext tenant, UUID barberId, CreateBarberRequest request) {
+        Barber barber = requireBarberInTenant(tenant, barberId);
+        barber.setName(request.name().trim());
+        barber.setSpecialty(request.specialty() == null || request.specialty().isBlank()
+                ? null : request.specialty().trim());
+        return toResponse(barberRepository.save(barber));
     }
 
     public BarberResponse getBarber(TenantContext tenant, UUID barberId) {
