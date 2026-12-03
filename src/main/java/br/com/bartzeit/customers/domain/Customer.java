@@ -9,8 +9,14 @@ public class Customer {
     private String name;
     private String email;
     private String phone;
+    private UUID accountId;
 
     public Customer() {
+    }
+
+    public Customer(UUID id, UUID barbershopId, String name, String email, String phone, UUID accountId) {
+        this(id, barbershopId, name, email, phone);
+        this.accountId = accountId;
     }
 
     public Customer(UUID id, UUID barbershopId, String name, String email, String phone) {
@@ -59,6 +65,15 @@ public class Customer {
 
     public void setPhone(String phone) {
         this.phone = phone;
+    }
+
+    /** Customer self-service account that owns this tenant record, or null for walk-in customers. */
+    public UUID getAccountId() {
+        return accountId;
+    }
+
+    public void setAccountId(UUID accountId) {
+        this.accountId = accountId;
     }
 
     @Override

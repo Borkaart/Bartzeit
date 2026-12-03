@@ -38,8 +38,18 @@ public class BarberController {
 
     @GetMapping("/v1/barbershops/{tenantSlug}/barbers")
     public List<BarberService.BarberResponse> listBarbers(
-            @PathVariable String tenantSlug, @AuthenticationPrincipal TenantUserPrincipal principal) {
-        return barberService.listBarbers(tenantAccessService.requireTenant(tenantSlug, principal));
+            @PathVariable String tenantSlug, @AuthenticationPrincipal TenantUserPrincipal principal,
+            @RequestParam(defaultValue = "false") boolean includeInactive) {
+        return barberService.listBarbers(tenantAccessService.requireTenant(tenantSlug, principal), includeInactive);
+    }
+
+    @PutMapping("/v1/barbershops/{tenantSlug}/barbers/{barberId}")
+    public BarberService.BarberResponse updateBarber(
+            @PathVariable String tenantSlug, @PathVariable UUID barberId,
+            @AuthenticationPrincipal TenantUserPrincipal principal,
+            @Valid @RequestBody CreateBarberRequest request) {
+        return barberService.updateBarber(
+                tenantAccessService.requireTenant(tenantSlug, principal), barberId, request.toServiceRequest());
     }
 
     @GetMapping("/v1/barbershops/{tenantSlug}/barbers/{barberId}")

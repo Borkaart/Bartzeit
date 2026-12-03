@@ -34,10 +34,31 @@ public class ServiceCatalogService {
     }
 
     public List<ServiceResponse> listServices(TenantContext tenant) {
+        return listServices(tenant, false);
+    }
+
+    public List<ServiceResponse> listServices(TenantContext tenant, boolean includeInactive) {
         return serviceRepository.findAllByBarbershopId(tenant.barbershopId()).stream()
-                .filter(ServiceOffering::isActive)
+                .filter(service -> includeInactive || service.isActive())
                 .map(this::toResponse)
                 .toList();
+    }
+
+    public ServiceResponse updateService(TenantContext tenant, UUID serviceId, CreateServiceRequest request) {
+        validate(request);
+        ServiceOffering service = requireServiceInTenant(tenant, serviceId);
+        service.setName(request.name().trim());
+        service.setDescription(request.description() == null || request.description().isBlank()
+                ? null : request.description().trim());
+        service.setDurationMinutes(request.durationMinutes());
+        service.setPrice(request.price());
+        return toResponse(serviceRepository.save(service));
+    }
+
+    public ServiceResponse updateStatus(TenantContext tenant, UUID serviceId, boolean active) {
+        ServiceOffering service = requireServiceInTenant(tenant, serviceId);
+        service.setActive(active);
+        return toResponse(serviceRepository.save(service));
     }
 
     public ServiceResponse getService(TenantContext tenant, UUID serviceId) {

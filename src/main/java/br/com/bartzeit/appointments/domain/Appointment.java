@@ -1,5 +1,6 @@
 package br.com.bartzeit.appointments.domain;
 
+import java.math.BigDecimal;
 import java.time.LocalDateTime;
 import java.util.Objects;
 import java.util.UUID;
@@ -15,8 +16,18 @@ public class Appointment {
     private int durationMinutes;
     private AppointmentStatus status = AppointmentStatus.CONFIRMED;
     private String notes;
+    private BigDecimal price = BigDecimal.ZERO;
+    private AppointmentSource source = AppointmentSource.STAFF;
 
     public Appointment() {
+    }
+
+    public Appointment(UUID id, UUID barbershopId, UUID serviceId, UUID barberId, UUID customerId, String customerName,
+                       LocalDateTime startsAt, int durationMinutes, AppointmentStatus status, String notes,
+                       BigDecimal price, AppointmentSource source) {
+        this(id, barbershopId, serviceId, barberId, customerId, customerName, startsAt, durationMinutes, status, notes);
+        this.price = price;
+        this.source = source;
     }
 
     public Appointment(UUID id, UUID barbershopId, UUID serviceId, UUID barberId, UUID customerId, String customerName,
@@ -115,6 +126,30 @@ public class Appointment {
 
     public void setNotes(String notes) {
         this.notes = notes;
+    }
+
+    public BigDecimal getPrice() {
+        return price;
+    }
+
+    public void setPrice(BigDecimal price) {
+        this.price = price;
+    }
+
+    public AppointmentSource getSource() {
+        return source;
+    }
+
+    public void setSource(AppointmentSource source) {
+        this.source = source;
+    }
+
+    public boolean isActive() {
+        return status != AppointmentStatus.CANCELLED;
+    }
+
+    public boolean overlaps(LocalDateTime start, LocalDateTime end) {
+        return startsAt.isBefore(end) && getEndsAt().isAfter(start);
     }
 
     public boolean canTransitionTo(AppointmentStatus target) {

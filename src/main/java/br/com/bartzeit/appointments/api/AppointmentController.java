@@ -46,9 +46,20 @@ public class AppointmentController {
             @PathVariable String tenantSlug,
             @AuthenticationPrincipal TenantUserPrincipal principal,
             @RequestParam(required = false) @DateTimeFormat(iso = DateTimeFormat.ISO.DATE_TIME) LocalDateTime from,
-            @RequestParam(required = false) @DateTimeFormat(iso = DateTimeFormat.ISO.DATE_TIME) LocalDateTime to
+            @RequestParam(required = false) @DateTimeFormat(iso = DateTimeFormat.ISO.DATE_TIME) LocalDateTime to,
+            @RequestParam(required = false) UUID barberId
     ) {
-        return appointmentService.listAppointments(tenantAccessService.requireTenant(tenantSlug, principal), from, to);
+        return appointmentService.listAppointments(
+                tenantAccessService.requireTenant(tenantSlug, principal), from, to, barberId);
+    }
+
+    @GetMapping("/v1/barbershops/{tenantSlug}/customers/{customerId}/appointments")
+    public List<AppointmentService.AppointmentResponse> listAppointmentsForCustomer(
+            @PathVariable String tenantSlug,
+            @PathVariable UUID customerId,
+            @AuthenticationPrincipal TenantUserPrincipal principal
+    ) {
+        return appointmentService.listForCustomer(tenantAccessService.requireTenant(tenantSlug, principal), customerId);
     }
 
     @GetMapping("/v1/barbershops/{tenantSlug}/barbers/{barberId}/appointments")
@@ -68,9 +79,11 @@ public class AppointmentController {
             @PathVariable String tenantSlug,
             @AuthenticationPrincipal TenantUserPrincipal principal,
             @RequestParam @DateTimeFormat(iso = DateTimeFormat.ISO.DATE) LocalDate date,
-            @RequestParam UUID serviceId
+            @RequestParam UUID serviceId,
+            @RequestParam(required = false) UUID barberId
     ) {
-        return appointmentService.getAvailability(tenantAccessService.requireTenant(tenantSlug, principal), date, serviceId);
+        return appointmentService.getAvailability(
+                tenantAccessService.requireTenant(tenantSlug, principal), date, serviceId, barberId);
     }
 
     @PatchMapping("/v1/barbershops/{tenantSlug}/appointments/{appointmentId}/status")

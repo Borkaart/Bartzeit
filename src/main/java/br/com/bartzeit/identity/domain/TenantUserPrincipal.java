@@ -17,9 +17,15 @@ public class TenantUserPrincipal implements UserDetails {
     private final String passwordHash;
     private final UserRole role;
     private final boolean active;
+    private final UUID barberId;
 
     public TenantUserPrincipal(UUID id, UUID tenantId, String tenantSlug, String name, String email,
                                String passwordHash, UserRole role, boolean active) {
+        this(id, tenantId, tenantSlug, name, email, passwordHash, role, active, null);
+    }
+
+    public TenantUserPrincipal(UUID id, UUID tenantId, String tenantSlug, String name, String email,
+                               String passwordHash, UserRole role, boolean active, UUID barberId) {
         this.id = id;
         this.tenantId = tenantId;
         this.tenantSlug = tenantSlug;
@@ -28,6 +34,7 @@ public class TenantUserPrincipal implements UserDetails {
         this.passwordHash = passwordHash;
         this.role = role;
         this.active = active;
+        this.barberId = barberId;
     }
 
     public UUID id() {
@@ -48,6 +55,11 @@ public class TenantUserPrincipal implements UserDetails {
 
     public UserRole role() {
         return role;
+    }
+
+    /** Barber profile linked to this account when the principal was loaded, or null. */
+    public UUID barberId() {
+        return barberId;
     }
 
     @Override

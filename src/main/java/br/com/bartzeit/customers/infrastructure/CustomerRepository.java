@@ -10,4 +10,7 @@ public interface CustomerRepository {
     Customer save(Customer customer);
     Optional<Customer> findByIdAndBarbershopId(UUID id, UUID barbershopId);
     List<Customer> findAllByBarbershopId(UUID barbershopId);
+    List<Customer> search(UUID barbershopId, String query, int limit);
+    Optional<Customer> findByAccount(UUID barbershopId, UUID accountId);
+    void updateContactForAccount(UUID accountId, String name, String phone);
 }

@@ -22,6 +22,16 @@ The Maven run goal activates the `local` profile, which imports `./.env`. Busine
 
 Review the versioned schema in `src/main/resources/db/migration/V1__create_saas_schema.sql` and the PostgreSQL-only access-control migration in `src/main/resources/db/migration-postgresql/V2__restrict_saas_tables_to_backend.sql`. V1 creates tenants and users, catalog entities, appointments, tenant-aware foreign keys, checks, and indexes. V2 revokes `PUBLIC`, `anon`, and `authenticated` privileges only on Bartzeit's six business tables, enables RLS, and grants the Flyway migration role the CRUD privileges and an allow-all RLS policy required by this trusted backend. V2 does not grant Data API roles access and does not change privileges on unrelated public-schema objects. Neither migration has been applied to Supabase by this project workflow.
 
+`V3__customer_portal_barber_area_and_settings.sql` (portable) adds:
+
+- tenant settings: description, opening/closing time, slot interval, and marketplace listing;
+- the `BARBER` role and a user ↔ barber link;
+- `customer_accounts` (marketplace customers, global across tenants) linked to the per-tenant `customers` rows;
+- `appointments.price` (a price snapshot, backfilled from services) and `appointments.source` (`STAFF` or `ONLINE`);
+- `schedule_blocks` (time off and breaks per barber).
+
+`db/migration-postgresql/V4__restrict_new_tables_to_backend.sql` applies the V2 grant/RLS pattern to the two new tables. Both were tested on H2 and on an isolated local PostgreSQL 17 cluster. **Neither has been applied to Supabase**: follow the steps below first.
+
 The backend must connect using the same dedicated PostgreSQL role that applies V2. That role must own the Bartzeit tables (as when it applies V1) or have the PostgreSQL authority needed to alter them and grant privileges. V2 grants CRUD access and creates the RLS policy for its executing role; if migrations instead run as a separate administrator, explicitly grant equivalent table privileges and create an equivalent policy for the backend role before deployment. Do not use the Supabase `anon` or `authenticated` role for the backend connection. Keep the Supabase service-role key and privileged database credentials out of browsers and client apps. The V2 policy is intentionally for the trusted backend role; application-level tenant authorization remains enforced by the API.
 
 Before applying it to any remote database:
@@ -48,12 +58,33 @@ Tests use an isolated in-memory H2 database in PostgreSQL compatibility mode and
 - Login creates a server-managed HTTP session; the API does not issue custom JWTs.
 - CSRF protection applies to state-changing requests. Get a CSRF token from `GET /api/auth/csrf`, keep the returned session cookie, and send the token in the `X-CSRF-TOKEN` header.
 - Session cookies are HttpOnly and SameSite=Lax. The `local` profile disables the Secure cookie flag for local HTTP; non-local deployments use Secure cookies and must be served over HTTPS.
-- Roles are `OWNER` and `STAFF`. Only the owner can create staff accounts, services, and barber profiles. Staff can read tenant data, create customers and appointments, and change appointment/barber status.
+- Staff roles:
+  - `OWNER` manages everything: settings, services, barbers, team, and dashboard.
+  - `STAFF` (front desk) reads tenant data, manages customers, appointments, and blocks, and changes barber status.
+  - `BARBER` can use only the `/me` endpoints. These are scoped to the barber profile linked to the account, and that link is re-read from the database on every request.
+- Owners and staff can also use `/me` if their account is linked to a barber profile.
+- Customer accounts (`ROLE_CUSTOMER`) are a separate identity:
+  - stored in a separate table and checked by a separate authentication provider;
+  - one account is valid at every barbershop;
+  - booking creates or reuses that tenant's `customers` row.
+  - A customer session can never reach `/api/v1/**`, and a staff session can never reach `/api/customer/**`.
+- Every staff request re-checks that the user and the tenant are still active. A deactivated account or tenant gets `401 SESSION_REVOKED`, and its session is invalidated.
 - Tenant IDs are obtained from the authenticated account, never accepted from request bodies. A tenant slug in a URL must match the signed-in user's tenant; every business repository query also scopes by tenant ID.
-- User email addresses are globally unique in this MVP. A barber profile is separate from a login account; linking a staff account to a barber is a future enhancement.
+- Staff email addresses are globally unique. Customer email addresses are unique among customer accounts. The same email may exist in both.
 - Appointment start and end values are local wall-clock timestamps (`LocalDateTime` / SQL `TIMESTAMP`); tenant time-zone configuration is not implemented yet.
+- Business-rule failures return `409` (conflicts such as `SLOT_UNAVAILABLE`) or `422` (rules such as `BOOKING_LIMIT_REACHED`) with a machine-readable `code`. The frontend translates these codes.
 
-Only the health check and the CSRF, onboarding, and login endpoints are public. Other API routes require a session.
+The following endpoints are public:
+
+- health;
+- CSRF;
+- `GET /api/auth/session`;
+- onboarding;
+- staff and customer login;
+- customer registration;
+- the read-only `/api/public/**` catalog.
+
+Every other route requires a session.
 
 ## API endpoints
 
@@ -63,24 +94,42 @@ Only the health check and the CSRF, onboarding, and login endpoints are public. 
 | `GET` | `/api/auth/csrf` | Public CSRF token and session bootstrap |
 | `POST` | `/api/auth/onboarding` | Public tenant + owner registration |
 | `POST` | `/api/auth/login` | Public credential check; creates session |
-| `GET` | `/api/auth/me` | Current account and role |
-| `POST` | `/api/auth/logout` | Ends the current session; CSRF required |
-| `GET` | `/api/v1/barbershops` | Current tenant |
-| `GET` | `/api/v1/barbershops/{tenantSlug}` | Current tenant, after slug match |
-| `GET`, `POST` | `/api/v1/barbershops/{tenantSlug}/users` | Owner lists or creates staff |
-| `GET`, `POST` | `/api/v1/barbershops/{tenantSlug}/services` | Owner manages; owner/staff read |
-| `GET` | `/api/v1/barbershops/{tenantSlug}/services/{serviceId}` | Owner/staff |
-| `GET`, `POST` | `/api/v1/barbershops/{tenantSlug}/barbers` | Owner manages; owner/staff read |
-| `GET` | `/api/v1/barbershops/{tenantSlug}/barbers/{barberId}` | Owner/staff |
+| `GET` | `/api/auth/session` | Public; `ANONYMOUS`, `STAFF` (+ user) or `CUSTOMER` (+ profile) |
+| `GET` | `/api/auth/me` | Current staff account and role |
+| `POST` | `/api/auth/logout` | Ends the current session (staff or customer); CSRF required |
+| `GET` | `/api/public/barbershops?q=&page=&size=` | Public search of active, listed shops (name, city, slug) |
+| `GET` | `/api/public/barbershops/{slug}` · `/services` · `/barbers` | Public shop page data (active items only) |
+| `GET` | `/api/public/barbershops/{slug}/availability?date=&serviceId=&barberId=` | Public free slots, today to +60 days |
+| `POST` | `/api/customer/auth/register` · `/api/customer/auth/login` | Public; customer account (password ≥ 10 chars) |
+| `GET`, `PUT` | `/api/customer/me` | Customer profile |
+| `GET`, `POST` | `/api/customer/appointments` | Customer's bookings across shops / book online |
+| `POST` | `/api/customer/appointments/{id}/cancel` | Customer cancels, up to 2 h before |
+| `GET` | `/api/v1/barbershops` | Current tenant (owner/staff/barber) |
+| `GET`, `PUT` | `/api/v1/barbershops/{tenantSlug}` | Read (owner/staff); settings update (owner) |
+| `GET` | `/api/v1/barbershops/{tenantSlug}/dashboard?date=` | Owner; figures, 14-day trend, top services, occupancy |
+| `GET`, `POST` | `/api/v1/barbershops/{tenantSlug}/users` | Owner lists or creates `STAFF`/`BARBER` accounts |
+| `PATCH` | `/api/v1/barbershops/{tenantSlug}/users/{userId}/status` | Owner (de)activates an account (not the owner) |
+| `PUT` | `/api/v1/barbershops/{tenantSlug}/users/{userId}/barber-link` | Owner links an account to a barber profile |
+| `GET`, `POST` | `/api/v1/barbershops/{tenantSlug}/services?includeInactive=` | Owner manages; owner/staff read |
+| `GET`, `PUT` | `/api/v1/barbershops/{tenantSlug}/services/{serviceId}` | Owner/staff read; owner edits |
+| `PATCH` | `/api/v1/barbershops/{tenantSlug}/services/{serviceId}/status` | Owner |
+| `GET`, `POST` | `/api/v1/barbershops/{tenantSlug}/barbers?includeInactive=` | Owner manages; owner/staff read |
+| `GET`, `PUT` | `/api/v1/barbershops/{tenantSlug}/barbers/{barberId}` | Owner/staff read; owner edits |
 | `PATCH` | `/api/v1/barbershops/{tenantSlug}/barbers/{barberId}/status` | Owner/staff |
-| `GET`, `POST` | `/api/v1/barbershops/{tenantSlug}/customers` | Owner/staff |
-| `GET` | `/api/v1/barbershops/{tenantSlug}/customers/{customerId}` | Owner/staff |
-| `GET`, `POST` | `/api/v1/barbershops/{tenantSlug}/appointments` | Owner/staff |
-| `GET` | `/api/v1/barbershops/{tenantSlug}/appointments/{appointmentId}` | Owner/staff |
-| `GET` | `/api/v1/barbershops/{tenantSlug}/barbers/{barberId}/appointments` | Owner/staff |
-| `GET` | `/api/v1/barbershops/{tenantSlug}/availability?date={date}&serviceId={id}` | Owner/staff |
-| `PUT` | `/api/v1/barbershops/{tenantSlug}/appointments/{appointmentId}` | Owner/staff; changes booking details |
+| `GET`, `POST` | `/api/v1/barbershops/{tenantSlug}/barbers/{barberId}/blocks` | Owner/staff; time off (max 31 days, not over active bookings) |
+| `DELETE` | `/api/v1/barbershops/{tenantSlug}/barbers/{barberId}/blocks/{blockId}` | Owner/staff |
+| `GET`, `POST` | `/api/v1/barbershops/{tenantSlug}/customers?q=` | Owner/staff; search by name, email or phone |
+| `GET`, `PUT` | `/api/v1/barbershops/{tenantSlug}/customers/{customerId}` | Owner/staff |
+| `GET` | `/api/v1/barbershops/{tenantSlug}/customers/{customerId}/appointments` | Owner/staff; customer history |
+| `GET`, `POST` | `/api/v1/barbershops/{tenantSlug}/appointments?from=&to=&barberId=` | Owner/staff |
+| `GET`, `PUT` | `/api/v1/barbershops/{tenantSlug}/appointments/{appointmentId}` | Owner/staff; `PUT` reschedules/edits |
 | `PATCH` | `/api/v1/barbershops/{tenantSlug}/appointments/{appointmentId}/status` | Owner/staff; includes cancellation |
+| `GET` | `/api/v1/barbershops/{tenantSlug}/barbers/{barberId}/appointments` | Owner/staff |
+| `GET` | `/api/v1/barbershops/{tenantSlug}/availability?date=&serviceId=&barberId=` | Owner/staff |
+| `GET` | `/api/v1/barbershops/{tenantSlug}/me/barber` · `/summary?date=` | Linked barber's profile and day figures |
+| `GET` | `/api/v1/barbershops/{tenantSlug}/me/appointments?from=&to=` | Linked barber's own agenda |
+| `PATCH` | `/api/v1/barbershops/{tenantSlug}/me/appointments/{id}/status` | Linked barber updates own appointments only |
+| `GET`, `POST`, `DELETE` | `/api/v1/barbershops/{tenantSlug}/me/blocks[/{blockId}]` | Linked barber's own blocks |
 
 Unknown routes and methods are denied. Cross-tenant IDs return not found rather than exposing whether another tenant owns that resource.
 
@@ -173,12 +222,47 @@ The public health response is `200 {"status":"UP"}` when checks pass, or `503 {"
 .\mvnw.cmd test
 ```
 
-The integration suite validates onboarding, session login, BCrypt hashes, owner/staff authorization, tenant boundaries for reads and cancellation, persistent CRUD flows, and appointment conflict handling. The test database is H2 in PostgreSQL compatibility mode; Flyway applies the same versioned schema to that isolated database only.
+The integration suites cover two groups of behaviour.
+
+`SaaSMvpIntegrationTest`:
+
+- onboarding and session login;
+- BCrypt hashes;
+- authorization by role;
+- tenant boundaries;
+- CRUD flows;
+- appointment conflicts.
+
+`PortalsIntegrationTest`:
+
+- the customer booking flow, cancellation window, and booking limit;
+- the barber area's scoping and blocks;
+- owner settings, the public catalog, team management with deactivation and session revocation, and the dashboard.
+
+The default test database is H2 in PostgreSQL compatibility mode. The same suites also pass against a real PostgreSQL 17 instance with the PostgreSQL-only migrations included:
+
+```powershell
+.\mvnw.cmd test "-Dspring.datasource.url=jdbc:postgresql://localhost:<port>/<db>" "-Dspring.datasource.username=<user>" "-Dspring.datasource.password=<pw>" "-Dspring.flyway.locations=classpath:db/migration,classpath:db/migration-postgresql"
+```
+
+Use a throwaway database for this. Never point it at Supabase or a production database.
 
 ## Current MVP boundaries
 
 - Repositories use JDBC and PostgreSQL; there is no JPA/Hibernate layer.
-- Business data is persisted, but no payments, notifications, external identity provider, custom JWTs, customer self-service account, or barber-account linking is implemented.
-- Customer and service records can be listed and read; update/delete endpoints are not part of this MVP.
-- Appointment lifecycle: `CONFIRMED -> IN_PROGRESS | COMPLETED | CANCELLED`, `IN_PROGRESS -> COMPLETED | CANCELLED`; terminal states cannot transition again.
-- The frontend still needs to adopt the authenticated session/CSRF flow and tenant-scoped endpoints; the former public marketplace routes are intentionally not exposed.
+- Not implemented:
+  - payments;
+  - notifications (email or WhatsApp);
+  - external identity provider or custom JWTs;
+  - password reset;
+  - per-weekday hours.
+- One opening/closing time applies to every day. Days off and breaks are modelled as schedule blocks.
+- Records are deactivated, never deleted: services, barbers, and users.
+- Appointment lifecycle: `CONFIRMED -> IN_PROGRESS | COMPLETED | CANCELLED` and `IN_PROGRESS -> COMPLETED | CANCELLED`. Terminal states cannot change again. An appointment can start or complete no earlier than 1 hour before its start time.
+- Online booking rules:
+  - only within business hours;
+  - at most 60 days ahead;
+  - at most 3 upcoming bookings per customer per shop;
+  - customer cancellation up to 2 hours before.
+- Front-desk bookings may fall outside business hours, for example a late walk-in. Conflicts and blocks are always enforced.
+- The price is copied onto the appointment when it is booked, so later price changes do not rewrite history or revenue.
