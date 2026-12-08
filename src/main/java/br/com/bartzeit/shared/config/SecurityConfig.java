@@ -2,6 +2,7 @@ package br.com.bartzeit.shared.config;
 
 import br.com.bartzeit.customerportal.domain.CustomerPrincipal;
 import br.com.bartzeit.identity.domain.UserRole;
+import org.springframework.beans.factory.annotation.Value;
 import org.springframework.context.annotation.Bean;
 import org.springframework.context.annotation.Configuration;
 import org.springframework.http.HttpMethod;
@@ -132,9 +133,12 @@ public class SecurityConfig {
     }
 
     @Bean
-    public CorsConfigurationSource corsConfigurationSource() {
+    public CorsConfigurationSource corsConfigurationSource(
+            @Value("${app.cors.allowed-origins}") List<String> allowedOrigins) {
         CorsConfiguration config = new CorsConfiguration();
-        config.setAllowedOrigins(List.of("http://localhost:3000", "http://127.0.0.1:3000"));
+        // Browsers send Origin on every POST, even same-origin ones proxied by Vercel to this API:
+        // the frontend's public origin must be listed here, or Spring rejects the request with 403.
+        config.setAllowedOriginPatterns(allowedOrigins.stream().map(String::trim).filter(o -> !o.isEmpty()).toList());
         config.setAllowedMethods(List.of("GET", "POST", "PUT", "PATCH", "DELETE", "OPTIONS"));
         config.setAllowedHeaders(List.of("Content-Type", "Accept", "X-CSRF-TOKEN"));
         config.setAllowCredentials(true);
